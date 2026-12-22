@@ -108,6 +108,11 @@ condiciones del workflow. El resumen de la ejecución y el artefacto
 `referencia-imagen` conservan, para cada versión, la etiqueta y su referencia
 inmutable `ghcr.io/OWNER/REPOSITORY@sha256:...`.
 
+Después de construir cada imagen Docker, el workflow ejecuta Trivy para buscar
+vulnerabilidades del sistema operativo y de bibliotecas. El análisis muestra
+solo severidad `HIGH` y `CRITICAL` en los logs de GitHub Actions; si encuentra
+alguna, el job falla y la imagen no se prueba ni se publica.
+
 Después de una publicación correcta, el job `Probar escenarios dev, test y
 recuperación` ejecuta simultáneamente la imagen v2.0 para `dev` (límite
 configurado de 5) y `test` (límite predeterminado de 20), y verifica las
