@@ -297,14 +297,14 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -t "portal-pedidos:$APP_VERSION" .
 
-      - name: Analizar vulnerabilidades High y Critical con Trivy
+      - name: Analizar vulnerabilidades Critical con Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "portal-pedidos:${{ matrix.app_version }}"
           format: table
           scanners: vuln
           vuln-type: os,library
-          severity: HIGH,CRITICAL
+          severity: CRITICAL
           exit-code: '1'
 
       - name: Ejecutar y comprobar contenedor

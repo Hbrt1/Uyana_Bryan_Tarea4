@@ -110,8 +110,9 @@ inmutable `ghcr.io/OWNER/REPOSITORY@sha256:...`.
 
 Después de construir cada imagen Docker, el workflow ejecuta Trivy para buscar
 vulnerabilidades del sistema operativo y de bibliotecas. El análisis muestra
-solo severidad `HIGH` y `CRITICAL` en los logs de GitHub Actions; si encuentra
-alguna, el job falla y la imagen no se prueba ni se publica.
+solo severidad `CRITICAL` en los logs de GitHub Actions; si encuentra alguna,
+el job falla y la imagen no se prueba ni se publica. Los hallazgos `HIGH` no
+bloquean la ejecución.
 El Dockerfile actualiza los paquetes Debian disponibles durante la compilación,
 y Docker vuelve a descargar la imagen base antes de construir. Si el proveedor
 aún no publica una corrección para un CVE, el análisis puede seguir señalándolo
