@@ -521,6 +521,16 @@ jobs:
       packages: read
 
     steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Preparar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
       - name: Descargar referencias publicadas
         uses: actions/download-artifact@v8
         with:
@@ -583,6 +593,16 @@ jobs:
           wait_http http://127.0.0.1:8081/salud
           wait_http http://127.0.0.1:8082/salud
 
+          python scripts/evaluar_aplicacion.py \
+            --base-url http://127.0.0.1:8081 \
+            --expected-limit 5 \
+            --scenario "dev con imagen v2.0"
+
+          python scripts/evaluar_aplicacion.py \
+            --base-url http://127.0.0.1:8082 \
+            --expected-limit 20 \
+            --scenario "test con imagen v2.0"
+
           STATUS=$(curl -sS --max-time 5 \
             -o /tmp/dev-salud.json \
             -w '%{http_code}' \
@@ -623,6 +643,11 @@ jobs:
             "$IMAGE_V1"
 
           wait_http http://127.0.0.1:8082/salud
+
+          python scripts/evaluar_aplicacion.py \
+            --base-url http://127.0.0.1:8082 \
+            --expected-limit 10 \
+            --scenario "recuperacion con imagen v1.0"
 
           STATUS=$(curl -sS --max-time 5 \
             -o /tmp/test-salud-recuperado.json \

@@ -110,3 +110,9 @@ El informe inicial compartido para la imagen `1.0` registró 51 hallazgos `HIGH`
 y 0 `CRITICAL`. Ese resultado es anterior a la actualización de paquetes del
 Dockerfile; debe ejecutarse de nuevo el workflow para obtener el resultado
 actualizado.
+
+El job de escenarios ejecuta 20 solicitudes a cada ruta (`/salud` y
+`/pedidos/limite`) para `dev` (límite 5), `test` (límite 20) y recuperación
+(límite 10). Comprueba que `/salud` responda HTTP 200, que el límite devuelto
+sea el esperado, que la tasa de errores no supere 1 % y que el p90 de cada ruta
+no supere 500 ms. Los resultados se muestran en los logs y el resumen del job.
