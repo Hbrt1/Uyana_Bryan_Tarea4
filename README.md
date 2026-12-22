@@ -111,8 +111,13 @@ y 0 `CRITICAL`. Ese resultado es anterior a la actualización de paquetes del
 Dockerfile; debe ejecutarse de nuevo el workflow para obtener el resultado
 actualizado.
 
-El job de escenarios ejecuta 20 solicitudes a cada ruta (`/salud` y
-`/pedidos/limite`) para `dev` (límite 5), `test` (límite 20) y recuperación
-(límite 10). Comprueba que `/salud` responda HTTP 200, que el límite devuelto
-sea el esperado, que la tasa de errores no supere 1 % y que el p90 de cada ruta
-no supere 500 ms. Los resultados se muestran en los logs y el resumen del job.
+El control operativo utiliza el mismo digest de la imagen v2.0 en tres
+escenarios: Inicial (límite 5, correcto), Problemático (límite 20, debe fallar)
+y Recuperado (límite 5, correcto). La configuración se cambia al recrear el
+contenedor; no se reconstruye la imagen. Cada escenario realiza 20 solicitudes
+a cada ruta (`/salud` y `/pedidos/limite`), comprueba HTTP 200 y el límite
+esperado, y mide la tasa de errores y el p90 por ruta. Los umbrales son tasa de
+errores de hasta 1 % y p90 de hasta 500 ms. Se registran los valores medidos
+aunque no cumplan los umbrales. La ejecución completa queda fallida para dejar
+evidencia de que el escenario Problemático fue detectado, aunque Recuperado
+termine correctamente.

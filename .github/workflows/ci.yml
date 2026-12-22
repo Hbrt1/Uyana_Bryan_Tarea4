@@ -511,7 +511,7 @@ jobs:
           retention-days: 7
 
   probar_recuperacion:
-    name: Probar escenarios dev, test y recuperación
+    name: Control operativo inicial, problemático y recuperación
     needs: [publicar_imagen]
     if: needs.publicar_imagen.result == 'success'
     runs-on: ubuntu-latest
@@ -547,22 +547,20 @@ jobs:
               -u "$GITHUB_ACTOR" \
               --password-stdin
 
-      - name: Probar escenarios y recuperar solo test
+      - name: Probar configuración inicial, detectar error y recuperar
         shell: bash
         run: |
           set -euo pipefail
 
-          IMAGE_V1=$(cat salida/referencia/1.0/digest.txt)
           IMAGE_V2=$(cat salida/referencia/2.0/digest.txt)
 
-          [[ "$IMAGE_V1" =~ ^ghcr\.io/.+@sha256:[a-f0-9]{64}$ ]]
           [[ "$IMAGE_V2" =~ ^ghcr\.io/.+@sha256:[a-f0-9]{64}$ ]]
 
-          docker pull "$IMAGE_V1"
           docker pull "$IMAGE_V2"
+          IMAGE_ID=$(docker image inspect "$IMAGE_V2" --format '{{.Id}}')
 
           cleanup() {
-            docker rm -f pedidos-dev pedidos-test >/dev/null 2>&1 || true
+            docker rm -f pedidos-operacional >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
 
@@ -577,106 +575,102 @@ jobs:
             return 1
           }
 
-          docker run -d --name pedidos-dev \
-            -p 127.0.0.1:8081:8080 \
-            -e APP_ENV=dev \
-            -e LIMITE_PEDIDOS=5 \
-            -e MAINTENANCE_MODE=false \
-            "$IMAGE_V2"
+          start_scenario() {
+            local limit="$1"
+            docker rm -f pedidos-operacional >/dev/null 2>&1 || true
+            docker run -d --name pedidos-operacional \
+              -p 127.0.0.1:8081:8080 \
+              -e APP_ENV=dev \
+              -e "LIMITE_PEDIDOS=$limit" \
+              -e MAINTENANCE_MODE=false \
+              "$IMAGE_V2"
 
-          docker run -d --name pedidos-test \
-            -p 127.0.0.1:8082:8080 \
-            -e APP_ENV=test \
-            -e MAINTENANCE_MODE=false \
-            "$IMAGE_V2"
+            test "$(docker inspect --format '{{.Image}}' pedidos-operacional)" = "$IMAGE_ID"
+            if ! wait_http http://127.0.0.1:8081/salud; then
+              echo "No hubo respuesta lista; el evaluador registrará los errores." >&2
+            fi
+          }
 
-          wait_http http://127.0.0.1:8081/salud
-          wait_http http://127.0.0.1:8082/salud
+          run_evaluation() {
+            local expected_limit="$1"
+            local scenario="$2"
+            local log_file="$3"
+            local evaluation_status
 
-          python scripts/evaluar_aplicacion.py \
-            --base-url http://127.0.0.1:8081 \
-            --expected-limit 5 \
-            --scenario "dev con imagen v2.0"
+            set +e
+            python scripts/evaluar_aplicacion.py \
+              --base-url http://127.0.0.1:8081 \
+              --expected-limit "$expected_limit" \
+              --scenario "$scenario" \
+              2>&1 | tee "$log_file"
+            evaluation_status=${PIPESTATUS[0]}
+            set -e
+            return "$evaluation_status"
+          }
 
-          python scripts/evaluar_aplicacion.py \
-            --base-url http://127.0.0.1:8082 \
-            --expected-limit 20 \
-            --scenario "test con imagen v2.0"
+          echo "Imagen única para los tres escenarios: $IMAGE_V2"
+          echo "ID local de imagen: $IMAGE_ID"
 
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/dev-salud.json \
+          start_scenario 5
+          INITIAL_STATUS=0
+          if run_evaluation 5 \
+            "Inicial (configurado 5; esperado correcto)" \
+            "$RUNNER_TEMP/escenario-inicial.log"; then
+            INITIAL_STATUS=0
+          else
+            INITIAL_STATUS=$?
+          fi
+
+          start_scenario 20
+          PROBLEMATIC_STATUS=0
+          if run_evaluation 5 \
+            "Problemático (configurado 20; esperado incorrecto)" \
+            "$RUNNER_TEMP/escenario-problematico.log"; then
+            PROBLEMATIC_STATUS=0
+          else
+            PROBLEMATIC_STATUS=$?
+          fi
+
+          PROBLEMATIC_DETECTED=false
+          if [[ "$PROBLEMATIC_STATUS" -ne 0 ]] \
+            && grep -Fq "límite esperado 5, recibido 20" \
+              "$RUNNER_TEMP/escenario-problematico.log"; then
+            PROBLEMATIC_DETECTED=true
+            echo "El control operativo rechazó correctamente el límite 20."
+          else
+            echo "El control no confirmó el límite incorrecto de 20." >&2
+          fi
+
+          start_scenario 5
+          RECOVERY_STATUS=0
+          if run_evaluation 5 \
+            "Recuperado (configurado 5; esperado correcto)" \
+            "$RUNNER_TEMP/escenario-recuperado.log"; then
+            RECOVERY_STATUS=0
+          else
+            RECOVERY_STATUS=$?
+          fi
+
+          RECOVERY_HEALTH_STATUS=$(curl -sS --max-time 5 \
+            -o /tmp/recuperado-salud.json \
             -w '%{http_code}' \
-            http://127.0.0.1:8081/salud)
-          test "$STATUS" = "200"
-          jq -e '.version == "2.0" and .entorno == "dev" and .estado == "activo"' \
-            /tmp/dev-salud.json
+            http://127.0.0.1:8081/salud || true)
+          RECOVERY_HEALTH_OK=false
+          if [[ "$RECOVERY_HEALTH_STATUS" = "200" ]] \
+            && jq -e '.version == "2.0" and .entorno == "dev" and .estado == "activo"' \
+              /tmp/recuperado-salud.json >/dev/null; then
+            RECOVERY_HEALTH_OK=true
+          fi
 
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/dev-limite.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8081/pedidos/limite)
-          test "$STATUS" = "200"
-          jq -e '.limite_pedidos == 5' /tmp/dev-limite.json
+          {
+            echo "### Resultado del control operativo"
+            echo "- Imagen usada sin reconstruir: \`$IMAGE_V2\`"
+            echo "- Inicial: código de evaluación $INITIAL_STATUS."
+            echo "- Problemático: código $PROBLEMATIC_STATUS; detección: $PROBLEMATIC_DETECTED."
+            echo "- Recuperado: código de evaluación $RECOVERY_STATUS."
+            echo "- Comprobación HTTP y versión recuperada: $RECOVERY_HEALTH_OK."
+            echo "- Se marca fallida la ejecución para conservar evidencia del control."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/test-salud-inicial.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8082/salud)
-          test "$STATUS" = "200"
-          jq -e '.version == "2.0" and .entorno == "test" and .estado == "activo"' \
-            /tmp/test-salud-inicial.json
-
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/test-limite-inicial.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8082/pedidos/limite)
-          test "$STATUS" = "200"
-          jq -e '.limite_pedidos == 20' /tmp/test-limite-inicial.json
-
-          DEV_ID=$(docker inspect --format '{{.Id}}' pedidos-dev)
-
-          docker rm -f pedidos-test
-          docker run -d --name pedidos-test \
-            -p 127.0.0.1:8082:8080 \
-            -e APP_ENV=test \
-            -e MAINTENANCE_MODE=false \
-            "$IMAGE_V1"
-
-          wait_http http://127.0.0.1:8082/salud
-
-          python scripts/evaluar_aplicacion.py \
-            --base-url http://127.0.0.1:8082 \
-            --expected-limit 10 \
-            --scenario "recuperacion con imagen v1.0"
-
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/test-salud-recuperado.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8082/salud)
-          test "$STATUS" = "200"
-          jq -e '.version == "1.0" and .entorno == "test" and .estado == "activo"' \
-            /tmp/test-salud-recuperado.json
-
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/test-limite-recuperado.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8082/pedidos/limite)
-          test "$STATUS" = "200"
-          jq -e '.limite_pedidos == 10' /tmp/test-limite-recuperado.json
-
-          test "$(docker inspect --format '{{.Id}}' pedidos-dev)" = "$DEV_ID"
-
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/dev-salud-recuperado.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8081/salud)
-          test "$STATUS" = "200"
-          jq -e '.version == "2.0" and .entorno == "dev" and .estado == "activo"' \
-            /tmp/dev-salud-recuperado.json
-
-          STATUS=$(curl -sS --max-time 5 \
-            -o /tmp/dev-limite-recuperado.json \
-            -w '%{http_code}' \
-            http://127.0.0.1:8081/pedidos/limite)
-          test "$STATUS" = "200"
-          jq -e '.limite_pedidos == 5' /tmp/dev-limite-recuperado.json
+          echo "La ejecución se marca fallida para evidenciar el escenario Problemático." >&2
+          exit 1

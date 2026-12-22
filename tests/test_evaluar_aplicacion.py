@@ -1,6 +1,8 @@
 import contextlib
 import io
 import json
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -51,6 +53,37 @@ class PruebasEvaluacionAplicacion(unittest.TestCase):
         routes = [call.args[1] for call in request_route.call_args_list]
         self.assertEqual(routes.count("/salud"), 20)
         self.assertEqual(routes.count("/pedidos/limite"), 20)
+
+    @patch("scripts.evaluar_aplicacion.request_route")
+    def test_escenario_problematico_registra_metricas_antes_de_fallar(
+        self,
+        request_route,
+    ):
+        def misconfigured_request(_base_url, route):
+            if route == "/salud":
+                return 200, b"", None
+            return 200, b'{"limite_pedidos": 20}', None
+
+        request_route.side_effect = misconfigured_request
+
+        with tempfile.TemporaryDirectory() as directory:
+            summary_path = os.path.join(directory, "summary.md")
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": summary_path}):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        result = run_scenario(
+                            "http://localhost",
+                            5,
+                            "problematico",
+                        )
+
+            with open(summary_path, encoding="utf-8") as summary:
+                report = summary.read()
+
+        self.assertEqual(result, 1)
+        self.assertIn("20/40 (50.00%;", report)
+        self.assertIn("p90 `/salud`", report)
+        self.assertIn("p90 `/pedidos/limite`", report)
 
     def test_metricas_aceptan_limites_inclusivos(self):
         latencies = {
