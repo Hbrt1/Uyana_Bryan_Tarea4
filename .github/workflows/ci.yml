@@ -290,6 +290,7 @@ jobs:
         shell: bash
         run: |
           docker build \
+            --pull \
             --platform linux/amd64 \
             --build-arg "APP_VERSION=$APP_VERSION" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \

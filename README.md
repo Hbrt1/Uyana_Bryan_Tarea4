@@ -112,6 +112,10 @@ Después de construir cada imagen Docker, el workflow ejecuta Trivy para buscar
 vulnerabilidades del sistema operativo y de bibliotecas. El análisis muestra
 solo severidad `HIGH` y `CRITICAL` en los logs de GitHub Actions; si encuentra
 alguna, el job falla y la imagen no se prueba ni se publica.
+El Dockerfile actualiza los paquetes Debian disponibles durante la compilación,
+y Docker vuelve a descargar la imagen base antes de construir. Si el proveedor
+aún no publica una corrección para un CVE, el análisis puede seguir señalándolo
+hasta que exista una actualización.
 
 Después de una publicación correcta, el job `Probar escenarios dev, test y
 recuperación` ejecuta simultáneamente la imagen v2.0 para `dev` (límite
