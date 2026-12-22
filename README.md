@@ -118,6 +118,8 @@ contenedor; no se reconstruye la imagen. Cada escenario realiza 20 solicitudes
 a cada ruta (`/salud` y `/pedidos/limite`), comprueba HTTP 200 y el límite
 esperado, y mide la tasa de errores y el p90 por ruta. Los umbrales son tasa de
 errores de hasta 1 % y p90 de hasta 500 ms. Se registran los valores medidos
-aunque no cumplan los umbrales. La ejecución completa queda fallida para dejar
-evidencia de que el escenario Problemático fue detectado, aunque Recuperado
-termine correctamente.
+aunque no cumplan los umbrales. El límite incorrecto del escenario Problemático
+se registra como fallo esperado: la ejecución pasa si Inicial y Recuperado
+cumplen sus controles y Problemático se rechaza por el límite 20. Si la
+configuración incorrecta no se detecta, Recuperado falla o se incumplen sus
+umbrales, el workflow falla.

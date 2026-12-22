@@ -632,13 +632,24 @@ jobs:
           fi
 
           PROBLEMATIC_DETECTED=false
-          if [[ "$PROBLEMATIC_STATUS" -ne 0 ]] \
-            && grep -Fq "límite esperado 5, recibido 20" \
-              "$RUNNER_TEMP/escenario-problematico.log"; then
+          PROBLEMATIC_MISMATCH_COUNT=$(grep -Fc \
+            "límite esperado 5, recibido 20" \
+            "$RUNNER_TEMP/escenario-problematico.log" || true)
+          PROBLEMATIC_ERROR_COUNT=$(grep -c '^ERROR ' \
+            "$RUNNER_TEMP/escenario-problematico.log" || true)
+          PROBLEMATIC_P90_FAILED=false
+          if grep -Fq "FALLO: p90 de " \
+            "$RUNNER_TEMP/escenario-problematico.log"; then
+            PROBLEMATIC_P90_FAILED=true
+          fi
+          if [[ "$PROBLEMATIC_STATUS" -ne 0 \
+            && "$PROBLEMATIC_MISMATCH_COUNT" -eq 20 \
+            && "$PROBLEMATIC_ERROR_COUNT" -eq 20 \
+            && "$PROBLEMATIC_P90_FAILED" == false ]]; then
             PROBLEMATIC_DETECTED=true
             echo "El control operativo rechazó correctamente el límite 20."
           else
-            echo "El control no confirmó el límite incorrecto de 20." >&2
+            echo "El control no confirmó únicamente el límite incorrecto de 20." >&2
           fi
 
           start_scenario 5
@@ -662,6 +673,14 @@ jobs:
             RECOVERY_HEALTH_OK=true
           fi
 
+          ALL_SCENARIOS_OK=false
+          if [[ "$INITIAL_STATUS" -eq 0 \
+            && "$PROBLEMATIC_DETECTED" == true \
+            && "$RECOVERY_STATUS" -eq 0 \
+            && "$RECOVERY_HEALTH_OK" == true ]]; then
+            ALL_SCENARIOS_OK=true
+          fi
+
           {
             echo "### Resultado del control operativo"
             echo "- Imagen usada sin reconstruir: \`$IMAGE_V2\`"
@@ -669,8 +688,13 @@ jobs:
             echo "- Problemático: código $PROBLEMATIC_STATUS; detección: $PROBLEMATIC_DETECTED."
             echo "- Recuperado: código de evaluación $RECOVERY_STATUS."
             echo "- Comprobación HTTP y versión recuperada: $RECOVERY_HEALTH_OK."
-            echo "- Se marca fallida la ejecución para conservar evidencia del control."
+            echo "- Resultado final: $ALL_SCENARIOS_OK."
           } >> "$GITHUB_STEP_SUMMARY"
 
-          echo "La ejecución se marca fallida para evidenciar el escenario Problemático." >&2
+          if [[ "$ALL_SCENARIOS_OK" == true ]]; then
+            echo "Control operativo aprobado; el escenario Problemático fue rechazado como se esperaba."
+            exit 0
+          fi
+
+          echo "Falló el control operativo; se esperaba detectar Problemático y recuperar correctamente." >&2
           exit 1
