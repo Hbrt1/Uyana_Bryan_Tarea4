@@ -108,8 +108,8 @@ imagen no continúa a las pruebas ni a la publicación.
 
 El informe inicial compartido para la imagen `1.0` registró 51 hallazgos `HIGH`
 y 0 `CRITICAL`. Ese resultado es anterior a la actualización de paquetes del
-Dockerfile; debe ejecutarse de nuevo el workflow para obtener el resultado
-actualizado.
+Dockerfile; la ejecución exitosa enlazada abajo volvió a analizar ambas
+imágenes después de la actualización.
 
 El control operativo utiliza el mismo digest de la imagen v2.0 en tres
 escenarios: Inicial (límite 5, correcto), Problemático (límite 20, debe fallar)
@@ -123,3 +123,34 @@ se registra como fallo esperado: la ejecución pasa si Inicial y Recuperado
 cumplen sus controles y Problemático se rechaza por el límite 20. Si la
 configuración incorrecta no se detecta, Recuperado falla o se incumplen sus
 umbrales, el workflow falla.
+
+Resultados reales de la ejecución exitosa del control operativo:
+
+| Escenario | Resultado | Errores | p90 `/salud` | p90 `/pedidos/limite` | Ejecución |
+|---|---|---:|---:|---:|---|
+| Inicial (límite 5) | Correcto | 0/40 (0 %) | 0.65 ms | 0.54 ms | [Ver ejecución](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50941977859/job/157261009859) |
+| Problemático (límite 20) | Rechazado como se esperaba | 20/40 (50 %) | 0.59 ms | 0.65 ms | [Ver ejecución](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50941977859/job/157261009859) |
+| Recuperado (límite 5) | Correcto | 0/40 (0 %) | 0.73 ms | 0.53 ms | [Ver ejecución](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50941977859/job/157261009859) |
+
+La [ejecución anterior](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50940493674)
+terminó fallida por el cierre del workflow, aunque detectó el límite incorrecto
+y completó la recuperación. En la ejecución enlazada en la tabla, el escenario
+Problemático se reconoce como fallo esperado y el control operativo termina
+correctamente.
+
+### Resultado de Trivy y acción recomendada
+
+En la [ejecución exitosa del control](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50941977859),
+Trivy reportó **0 vulnerabilidades** en la imagen Docker
+[`1.0`](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50941977859/job/157260330187)
+y en la imagen
+[`2.0`](https://github.com/Hbrt1/Uyana_Bryan_Tarea4/actions/runs/50941977859/job/157260330031)
+(sistema Debian y paquetes Python). El gate de publicación sigue configurado
+para bloquear únicamente hallazgos `CRITICAL`; `HIGH` no bloquea. El análisis
+inicial de la imagen `1.0` había encontrado 51 hallazgos `HIGH` y 0 `CRITICAL`;
+después se actualizaron los paquetes Debian.
+
+Como medida preventiva, mantener actualizada la imagen base y sus paquetes
+Debian, y conservar el análisis Trivy en cada ejecución del workflow. Si un
+análisis futuro detecta un `CRITICAL`, revisar y actualizar el paquete afectado
+antes de publicar la imagen.
